@@ -576,6 +576,7 @@ def test_mcp_pack_context_tool_success_and_conflict(monkeypatch):
         config=config,
         overwrite=True,
         budget=100,
+        include_markdown=True,
     )
     assert payload["markdown"] == "markdown"
 

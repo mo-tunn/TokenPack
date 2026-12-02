@@ -1303,14 +1303,57 @@ def test_mcp_pack_context_returns_inline_markdown_and_artifacts(monkeypatch):
         source="mini_context.txt",
         query="alpha budget evidence",
         config=config,
+        include_markdown=True,
     )
 
     assert payload["output_path"] == str((tmp_path / "mini_context-tp.md").resolve())
     assert payload["selection_path"].startswith(str((tmp_path / ".tokenpack" / "runs").resolve()))
     assert payload["budget_mode"] == "auto"
     assert payload["selector"] == "budget-top-k"
+    assert payload["profile"] == "production"
+    assert payload["context_order"] == "source"
+    assert payload["rendered_context_tokens"] > 0
+    assert payload["estimated_prompt_tokens"] >= payload["rendered_context_tokens"]
     assert "# TokenPack Packed Context" in payload["markdown"]
     assert (tmp_path / "mini_context-tp.md").exists()
+
+
+def test_mcp_pack_context_is_compact_by_default(monkeypatch):
+    tmp_path = _workspace_tmp()
+    source = tmp_path / "mini_context.txt"
+    source.write_text("Alpha evidence for compact MCP payloads.", encoding="utf-8")
+    config = mcp_server.McpServerConfig(workspace=tmp_path)
+    monkeypatch.setattr(mcp_server, "_make_mcp_embedder", lambda config: _ToyEmbedder(dimensions=16))
+
+    payload = mcp_server.pack_context_tool(
+        source="mini_context.txt",
+        query="alpha evidence",
+        config=config,
+    )
+
+    assert "markdown" not in payload
+    assert payload["markdown_included"] is False
+    assert payload["read_tool"] == "read_packed_context"
+    assert payload["markdown_chars"] > 0
+    assert payload["output_path"] == str((tmp_path / "mini_context-tp.md").resolve())
+
+
+def test_mcp_pack_context_keeps_inferred_output_inside_workspace(monkeypatch):
+    workspace = _workspace_tmp()
+    (workspace / "note.txt").write_text("Alpha evidence.", encoding="utf-8")
+    config = mcp_server.McpServerConfig(workspace=workspace)
+    monkeypatch.setattr(mcp_server, "_make_mcp_embedder", lambda config: _ToyEmbedder(dimensions=16))
+
+    payload = mcp_server.pack_context_tool(
+        source=".",
+        query="alpha evidence",
+        config=config,
+    )
+
+    output_path = Path(payload["output_path"])
+    assert output_path == (workspace / ".tokenpack" / "out" / f"{workspace.name}-tp.md").resolve()
+    output_path.relative_to(workspace.resolve())
+    assert output_path.exists()
 
 
 def test_mcp_workspace_rejects_outside_paths():
@@ -1345,6 +1388,72 @@ def test_export_orders_chunks_by_original_position():
     rendered = render_context([later, earlier], include_headers=False)
 
     assert rendered.index("Text earlier") < rendered.index("Text later")
+
+
+def test_pack_source_applies_named_profiles_and_reports_token_accounting(monkeypatch):
+    tmp_path = _workspace_tmp()
+    source = tmp_path / "source.txt"
+    source.write_text("alpha", encoding="utf-8")
+    low = _chunk("low", document_index=0, paragraph=0, weight=3, text="Low value evidence.")
+    high = _chunk("high", document_index=0, paragraph=1, weight=3, text="High value evidence.")
+    index = ChunkIndex(chunks=[low, high], embeddings=[[1.0, 0.0], [1.0, 0.0]], model_name="toy")
+    scored = [
+        ScoredChunk(chunk=low, value=0.1, raw_similarity=0.1, weight=3),
+        ScoredChunk(chunk=high, value=0.9, raw_similarity=0.9, weight=3),
+    ]
+    captured: dict[str, dict] = {}
+
+    class FakeSelection:
+        selected = scored
+        used_tokens = 6
+
+        def to_dict(self):
+            return {"selected": [], "used_tokens": self.used_tokens}
+
+    def fake_ingest(*args, **kwargs):
+        captured["ingest"] = kwargs
+        return index
+
+    def fake_select(*args, **kwargs):
+        captured["select"] = kwargs
+        return FakeSelection()
+
+    monkeypatch.setattr(packing_module, "ingest_path", fake_ingest)
+    monkeypatch.setattr(packing_module, "score_chunks", lambda *args, **kwargs: scored)
+    monkeypatch.setattr(packing_module, "select_chunks", fake_select)
+
+    result = packing_module.pack_source(
+        source=source,
+        query="alpha",
+        embedder=_ToyEmbedder(dimensions=8),
+        out=tmp_path / "packed.md",
+        budget=100,
+        profile="paper-180",
+        run_root=tmp_path / "runs",
+    )
+
+    assert captured["ingest"]["target_tokens"] == 650
+    assert captured["ingest"]["min_tokens"] == 120
+    assert captured["ingest"]["max_tokens"] == 900
+    assert captured["select"]["candidate_pool"] == 300
+    assert result.profile == "paper-180"
+    assert result.context_order == "score"
+    assert result.markdown.index("High value evidence.") < result.markdown.index("Low value evidence.")
+    assert result.rendered_context_tokens > 0
+    assert result.estimated_prompt_tokens >= result.rendered_context_tokens
+    metadata = result.to_metadata()
+    assert metadata["profile"] == "paper-180"
+    assert metadata["rendered_context_tokens"] == result.rendered_context_tokens
+
+    with pytest.raises(ValueError, match="Unknown pack profile"):
+        packing_module.pack_source(
+            source=source,
+            query="alpha",
+            embedder=_ToyEmbedder(dimensions=8),
+            out=tmp_path / "other.md",
+            profile="missing",
+            run_root=tmp_path / "runs",
+        )
 
 
 def test_llmlingua_compression_adapter_uses_selected_chunks_as_context():

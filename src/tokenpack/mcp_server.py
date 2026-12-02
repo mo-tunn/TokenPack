@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from tokenpack.embeddings import DEFAULT_EMBEDDING_MODEL, make_embedder
+from tokenpack.pack_profiles import DEFAULT_PACK_PROFILE
 from tokenpack.packing import (
     AUTO_BUDGET_RATIO,
     AUTO_MAX_BUDGET,
@@ -40,12 +41,13 @@ def pack_context_tool(
     reserve_output: int | None = None,
     compress: str = "none",
     compression_rate: float = 0.85,
+    profile: str = DEFAULT_PACK_PROFILE,
+    include_markdown: bool = False,
 ) -> dict[str, Any]:
     source_path = _resolve_workspace_path(source, config)
-    output_path = _resolve_workspace_path(out, config) if out else None
-    inferred_output = output_path or _infer_pack_output_path(source_path)
-    if inferred_output.exists() and not overwrite:
-        raise FileExistsError(f"Output already exists: {inferred_output}\nUse overwrite=True or choose out.")
+    output_path = _resolve_workspace_path(out, config) if out else _infer_workspace_output_path(source_path, config)
+    if output_path.exists() and not overwrite:
+        raise FileExistsError(f"Output already exists: {output_path}\nUse overwrite=True or choose out.")
     embedder = _make_mcp_embedder(config)
     result = pack_source(
         source=source_path,
@@ -60,9 +62,10 @@ def pack_context_tool(
         reserve_output=reserve_output,
         compress=compress,
         compression_rate=compression_rate,
+        profile=profile,
         run_root=_run_root(config),
     )
-    return _pack_result_payload(result)
+    return _pack_result_payload(result, include_markdown=include_markdown)
 
 
 def read_packed_context_tool(
@@ -114,8 +117,15 @@ def build_server(config: McpServerConfig):
         reserve_output: int | None = None,
         compress: str = "none",
         compression_rate: float = 0.85,
+        profile: str = DEFAULT_PACK_PROFILE,
+        include_markdown: bool = False,
     ) -> dict[str, Any]:
-        """Pack a local file or folder into an LLM-ready TokenPack Markdown context."""
+        """Pack a local file or folder into an LLM-ready TokenPack Markdown context.
+
+        The default payload is compact: it returns artifact paths and token
+        accounting. Set include_markdown=True for a truncated inline preview,
+        or call read_packed_context to read the full artifact in slices.
+        """
 
         return pack_context_tool(
             source=source,
@@ -128,6 +138,8 @@ def build_server(config: McpServerConfig):
             reserve_output=reserve_output,
             compress=compress,
             compression_rate=compression_rate,
+            profile=profile,
+            include_markdown=include_markdown,
             config=config,
         )
 
@@ -170,21 +182,33 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _pack_result_payload(result) -> dict[str, Any]:
+def _pack_result_payload(result, *, include_markdown: bool = True) -> dict[str, Any]:
     metadata = result.to_metadata()
-    markdown = result.markdown
-    truncated = len(markdown) > INLINE_MARKDOWN_LIMIT
-    if truncated:
-        markdown = markdown[:INLINE_MARKDOWN_LIMIT]
-    metadata.update(
+    markdown_chars = len(result.markdown)
+    payload = {
+        **metadata,
+        "markdown_chars": markdown_chars,
+        "markdown_included": include_markdown,
+    }
+    if not include_markdown:
+        payload.update(
+            {
+                "markdown_truncated": False,
+                "next_offset": None,
+                "read_tool": "read_packed_context",
+            }
+        )
+        return payload
+    truncated = markdown_chars > INLINE_MARKDOWN_LIMIT
+    markdown = result.markdown[:INLINE_MARKDOWN_LIMIT] if truncated else result.markdown
+    payload.update(
         {
             "markdown": markdown,
-            "markdown_chars": len(result.markdown),
             "markdown_truncated": truncated,
             "next_offset": INLINE_MARKDOWN_LIMIT if truncated else None,
         }
     )
-    return metadata
+    return payload
 
 
 def _resolve_workspace_path(path: str | Path, config: McpServerConfig) -> Path:
@@ -198,6 +222,19 @@ def _resolve_workspace_path(path: str | Path, config: McpServerConfig) -> Path:
     except ValueError as exc:
         raise ValueError(f"Path is outside the MCP workspace: {resolved}") from exc
     return resolved
+
+
+def _infer_workspace_output_path(source: Path, config: McpServerConfig) -> Path:
+    inferred = _infer_pack_output_path(source)
+    if config.allow_any_path:
+        return inferred
+    workspace = config.workspace.resolve()
+    try:
+        inferred.resolve().relative_to(workspace)
+    except ValueError:
+        name = source.name or "tokenpack"
+        return workspace / ".tokenpack" / "out" / f"{name}-tp.md"
+    return inferred
 
 
 def _run_root(config: McpServerConfig) -> Path:
