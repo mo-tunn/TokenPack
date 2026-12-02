@@ -63,8 +63,9 @@ Get-FileHash "dist\TokenPack_Tez_Teslim.zip" -Algorithm SHA256
 
 ## 4. Kodun dondurulmuş sürümü
 
-- Etiket: `thesis-final`
-- Commit: `0a8dfc4`
+- Kod etiketi: `thesis-final`
+- Kod commit'i: `0a8dfc4`
+- Teslim etiketi: `thesis-delivery` (tez, sunum ve arşiv belgelerini içerir)
 - Test durumu: `python -m pytest -q` → 260 passed.
 
 Kodu geri almak için:
@@ -72,7 +73,8 @@ Kodu geri almak için:
 ```bash
 git clone https://github.com/mo-tunn/TokenPack.git
 cd TokenPack
-git checkout thesis-final
+git checkout thesis-final       # dondurulmuş kod
+git checkout thesis-delivery    # kod + tez + sunum
 ```
 
 ## 5. Yeniden üretim
