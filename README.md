@@ -439,7 +439,35 @@ submission/experiments/            QASPER, LongBench, compression, and ablation 
 submission/results/                Paper result artifacts and readouts
 submission/longbench_eval/         Modal LongBench v2 generation harness
 submission/modal_generation_eval/  Modal QASPER generation/judge harness
+thesis/                            Final undergraduate thesis (Markdown, DOCX, PDF) and build scripts
+presentation/                      Defense deck (PPTX/PDF) and its build script
+archive/                           Archiving and restore guide for the delivered artifacts
 ```
+
+## Thesis Deliverables
+
+The undergraduate thesis is delivered under the `thesis-final` tag.
+
+| Artifact | Path |
+|---|---|
+| Thesis text (source) | [`thesis/TokenPack_Tez_Final.md`](thesis/TokenPack_Tez_Final.md) |
+| Thesis (Word / PDF) | [`thesis/TokenPack_Tez_Final.docx`](thesis/TokenPack_Tez_Final.docx), [`thesis/TokenPack_Tez_Final.pdf`](thesis/TokenPack_Tez_Final.pdf) |
+| Defense deck | [`presentation/TokenPack_Sunum.pptx`](presentation/TokenPack_Sunum.pptx) |
+| Claim and limits memo | [`docs/closure/2026-12-02-thesis-kapanis-notu.md`](docs/closure/2026-12-02-thesis-kapanis-notu.md) |
+| Archiving guide | [`archive/README.md`](archive/README.md) |
+
+Rebuild with:
+
+```bash
+python thesis/build_thesis_docx.py
+python thesis/build_presentation.py
+python thesis/build_archive.py
+```
+
+The thesis claim is **efficiency with parity**, not statistical superiority: on the
+180-case LongBench-v2 sample TokenPack keeps point-estimate accuracy close to full
+context while saving 44.35% of context tokens, and the +6.67 pp gap over production
+RAG is Holm-adjusted p=0.0869.
 
 ## Notes
 
