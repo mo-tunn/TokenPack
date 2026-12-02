@@ -41,16 +41,33 @@ GREEK = {
 }
 
 
+SUBSCRIPTS = {
+    "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+    "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+    "i": "ᵢ", "j": "ⱼ", "n": "ₙ", "k": "ₖ", "m": "ₘ", "t": "ₜ",
+}
+
+
+SUPERSCRIPTS = {
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+    "n": "ⁿ", "i": "ⁱ", "k": "ᵏ", "m": "ᵐ",
+}
+
+
 def latex_to_text(src: str) -> str:
     """Basit LaTeX ifadelerini okunabilir Unicode metne cevirir."""
     s = src.strip()
-    for key, val in GREEK.items():
-        s = s.replace(key, val)
+    for key in sorted(GREEK, key=len, reverse=True):
+        s = s.replace(key, GREEK[key])
     s = re.sub(r"\\(text|mathrm|operatorname)\{([^{}]*)\}", r"\2", s)
     s = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
-    s = re.sub(r"\\(left|right)", "", s)
-    s = re.sub(r"\^\{([^{}]*)\}", r"^\1", s)
-    s = re.sub(r"_\{([^{}]*)\}", r"_\1", s)
+    s = re.sub(r"\\(left|right|max|min|log)", r"\1", s)
+    s = re.sub(r"\^\{([^{}]*)\}", lambda m: "".join(SUPERSCRIPTS.get(c, c) for c in m.group(1)), s)
+    s = re.sub(r"\^([A-Za-z0-9])", lambda m: SUPERSCRIPTS.get(m.group(1), "^" + m.group(1)), s)
+    s = re.sub(r"_\{([^{}]*)\}", lambda m: "".join(SUBSCRIPTS.get(c, c) for c in m.group(1)), s)
+    s = re.sub(r"_([A-Za-z0-9])", lambda m: SUBSCRIPTS.get(m.group(1), "_" + m.group(1)), s)
+    s = s.replace("ᵢ=", "ᵢ₌").replace("ⱼ=", "ⱼ₌").replace("ₙ=", "ₙ₌")
     s = s.replace("\\", "")
     s = re.sub(r"\s{2,}", " ", s)
     return s.strip()
