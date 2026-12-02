@@ -15,9 +15,16 @@ def render_context(
     chunks: list[Chunk],
     include_headers: bool = True,
     header_style: str = "technical",
+    order: str = "source",
 ) -> str:
+    if order == "source":
+        ordered = ordered_chunks(chunks)
+    elif order == "given":
+        ordered = list(chunks)
+    else:
+        raise ValueError(f"Unknown context order: {order}")
     parts: list[str] = []
-    for number, chunk in enumerate(ordered_chunks(chunks), start=1):
+    for number, chunk in enumerate(ordered, start=1):
         if include_headers:
             page_info = f", pages {chunk.start_page}-{chunk.end_page}" if chunk.start_page is not None else ""
             if header_style == "technical":

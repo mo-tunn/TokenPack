@@ -14,9 +14,11 @@ from tokenpack.chunk_profiles import resolve_chunk_size_config
 from tokenpack.compression import CompressionConfig, CompressionResult
 from tokenpack.embeddings import Embedder
 from tokenpack.export import render_compressed_context, render_context
+from tokenpack.pack_profiles import resolve_pack_profile
 from tokenpack.pipeline import ingest_path
 from tokenpack.scoring import DEFAULT_SCORING_PROFILE, score_chunks
 from tokenpack.selectors import select_chunks
+from tokenpack.tokenization import TokenCounter
 
 PACK_RUN_ROOT = ".tokenpack/runs"
 AUTO_BUDGET_RATIO = 0.50
@@ -53,6 +55,10 @@ class PackResult:
     selector: str
     compression: str
     compression_result: CompressionResult | None = None
+    profile: str | None = None
+    context_order: str = "source"
+    rendered_context_tokens: int = 0
+    estimated_prompt_tokens: int = 0
 
     def to_metadata(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -60,6 +66,8 @@ class PackResult:
             "output_path": str(self.output_path),
             "index_path": str(self.index_path),
             "selection_path": str(self.selection_path),
+            "profile": self.profile,
+            "context_order": self.context_order,
             "source_tokens": self.budget.source_tokens,
             "budget_mode": self.budget.mode,
             "budget_ratio": self.budget.budget_ratio,
@@ -69,6 +77,8 @@ class PackResult:
             "effective_budget": self.budget.effective_budget,
             "selected_chunks": self.selected_chunks,
             "selected_tokens": self.selected_tokens,
+            "rendered_context_tokens": self.rendered_context_tokens,
+            "estimated_prompt_tokens": self.estimated_prompt_tokens,
             "scoring": self.scoring,
             "selector": self.selector,
             "compression": self.compression,
@@ -100,6 +110,8 @@ def pack_source(
     index_out: str | Path | None = None,
     selection_out: str | Path | None = None,
     candidate_pool: int = 250,
+    profile: str | None = None,
+    context_order: str | None = None,
     chunk_size_preset: str = "low-budget",
     target_tokens: int = 650,
     min_tokens: int = 120,
@@ -131,6 +143,15 @@ def pack_source(
         raise ValueError(f"Unknown compressor: {compress}")
     if output_detail not in {"clean", "debug", "none"}:
         raise ValueError(f"Unknown output detail: {output_detail}")
+
+    resolved_profile = resolve_pack_profile(profile) if profile is not None else None
+    if resolved_profile is not None:
+        chunk_size_preset = resolved_profile.chunk_size_preset
+        candidate_pool = resolved_profile.candidate_pool
+        context_order = resolved_profile.context_order
+    resolved_context_order = context_order or "source"
+    if resolved_context_order not in {"source", "score"}:
+        raise ValueError(f"Unknown context order: {resolved_context_order}")
 
     run_dir = _pack_run_dir(source_path, run_root=run_root)
     index_path = Path(index_out) if index_out else run_dir / "index.json"
@@ -205,7 +226,11 @@ def pack_source(
     selection_path.parent.mkdir(parents=True, exist_ok=True)
     selection_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    chunks = [item.chunk for item in result.selected]
+    selected_items = list(result.selected)
+    if resolved_context_order == "score":
+        selected_items = sorted(selected_items, key=lambda item: item.value, reverse=True)
+    chunks = [item.chunk for item in selected_items]
+    render_order = "given" if resolved_context_order == "score" else "source"
     compression_result = None
     context_header_style = "technical" if output_detail == "debug" else "source"
     include_context_headers = output_detail != "none"
@@ -236,6 +261,7 @@ def pack_source(
             chunks,
             include_headers=include_context_headers,
             header_style=context_header_style,
+            order=render_order,
         )
 
     _emit_progress(progress, f"Writing packed context: {output_path}")
@@ -258,6 +284,10 @@ def pack_source(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(markdown, encoding="utf-8")
 
+    token_counter = TokenCounter()
+    rendered_context_tokens = token_counter.count(context)
+    estimated_prompt_tokens = token_counter.count(markdown)
+
     return PackResult(
         source=source_path,
         output_path=output_path,
@@ -271,6 +301,10 @@ def pack_source(
         selector=DEFAULT_SELECTOR,
         compression=compress,
         compression_result=compression_result,
+        profile=resolved_profile.name if resolved_profile is not None else None,
+        context_order=resolved_context_order,
+        rendered_context_tokens=rendered_context_tokens,
+        estimated_prompt_tokens=estimated_prompt_tokens,
     )
 
 
