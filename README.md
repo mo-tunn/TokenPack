@@ -218,7 +218,9 @@ MCP tools:
 | `pack_context` | Packs a file or folder into Markdown context and writes the `-tp.md` artifact. |
 | `read_packed_context` | Reads a packed context artifact, optionally in slices for large files. |
 
-By default the MCP server can only read and write inside `--workspace`. Use `--allow-any-path` only for trusted local setups.
+`pack_context` defaults to the `production` profile (250/40/320 chunks, source order, candidate pool 250). Use `profile="paper-180"` for the 180-case evaluation configuration (650/120/900 chunks, score order, candidate pool 300). The default response is compact: it returns artifact paths, profile metadata, and rendered/prompt token counts. Set `include_markdown=True` for an inline preview or call `read_packed_context` for the full artifact.
+
+By default the MCP server can only read and write inside `--workspace`, including inferred output paths. Use `--allow-any-path` only for trusted local setups.
 
 ## Supported Inputs
 
